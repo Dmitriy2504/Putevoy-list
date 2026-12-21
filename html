@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a237e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Путевой лист</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    background: #eef1f6; color: #1a1a1a; -webkit-tap-highlight-color: transparent; }
+  .app { max-width: 480px; margin: 0 auto; padding: 16px 16px 40px; }
+  h1 { font-size: 20px; text-align: center; margin: 8px 0 16px; color: #1a237e; }
+  .card { background: #fff; border-radius: 14px; padding: 14px; margin-bottom: 12px;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+  label { display: block; font-size: 14px; color: #5a6272; margin-bottom: 6px; }
+  input, select { width: 100%; font-size: 18px; padding: 12px 14px; border: 1px solid #cfd6e0;
+    border-radius: 10px; background: #fff; color: #1a1a1a; outline: none; font-family: inherit; }
+  input:focus, select:focus { border-color: #1a237e; box-shadow: 0 0 0 3px rgba(26,35,126,0.12); }
+  .car-row { display: flex; gap: 8px; align-items: flex-end; }
+  .car-row > .grow { flex: 1; }
+  .field { margin-bottom: 12px; }
+  .field:last-child { margin-bottom: 0; }
+  button { font-size: 16px; padding: 12px 16px; border: none; border-radius: 10px;
+    background: #1a237e; color: #fff; cursor: pointer; font-family: inherit; font-weight: 600; }
+  button.sec { background: #e3e7ef; color: #1a237e; }
+  button:active { transform: scale(0.98); }
+  .hint { font-size: 13px; color: #8a92a3; margin-top: 8px; }
+  .result-row { display: flex; justify-content: space-between; align-items: baseline;
+    padding: 12px 0; border-bottom: 1px solid #eef1f5; font-size: 16px; }
+  .result-row:last-child { border-bottom: none; }
+  .result-row b { font-size: 22px; color: #1a237e; font-weight: 700; }
+  .warn { color: #c62828; font-size: 14px; margin-top: 8px; min-height: 1em; }
+  #addCarForm { margin-top: 12px; }
+  #addCarForm .row { display: flex; gap: 8px; margin-bottom: 8px; }
+  #addCarForm .row > div { flex: 1; }
+  .btn-row { display: flex; gap: 8px; }
+  .btn-row > button { flex: 1; }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>Путевой лист</h1>
+
+  <div class="card">
+    <div class="car-row">
+      <div class="grow">
+        <label for="carSelect">Автомобиль</label>
+        <select id="carSelect"></select>
+      </div>
+      <button id="addCarBtn" type="button" aria-label="Добавить автомобиль">+</button>
+    </div>
+    <div id="addCarForm" hidden>
+      <div class="row">
+        <div>
+          <label>Название</label>
+          <input id="newCarName" type="text" placeholder="ВАЗ 2107" autocomplete="off">
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>Норма, л/100 км</label>
+          <input id="newCarNorm" type="text" inputmode="decimal" placeholder="11,3" autocomplete="off">
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="saveCarBtn" type="button">Сохранить</button>
+        <button id="cancelCarBtn" type="button" class="sec">Отмена</button>
+      </div>
+    </div>
+    <div class="hint" id="carHint"></div>
+  </div>
+
+  <div class="card">
+    <div class="field">
+      <label for="odoOut">Пробег при выезде, км</label>
+      <input id="odoOut" type="text" inputmode="decimal" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="odoIn">Пробег при возвращении, км</label>
+      <input id="odoIn" type="text" inputmode="decimal" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="fuelOut">Остаток топлива при выезде, л</label>
+      <input id="fuelOut" type="text" inputmode="decimal" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="fuelAdded">Заправлено на АЗС, л</label>
+      <input id="fuelAdded" type="text" inputmode="decimal" autocomplete="off">
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="result-row"><span>Пройденный пробег</span><b><span id="resDistance">—</span> км</b></div>
+    <div class="result-row"><span>Израсходовано топлива</span><b><span id="resUsed">—</span> л</b></div>
+    <div class="result-row"><span>Остаток топлива</span><b><span id="resLeft">—</span> л</b></div>
+    <div class="warn" id="warn"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var CARS_KEY = 'putevka_cars_v1';
+  var SELECTED_KEY = 'putevka_selected_car';
+  var cars = [];
+  var selectedCarId = null;
+
+  function parseNum(str) {
+    if (str == null) return NaN;
+    var s = String(str).replace(/\s/g, '').replace(',', '.');
+    if (s === '') return NaN;
+    var n = Number(s);
+    return isFinite(n) ? n : NaN;
+  }
+  function round1(x) { return Math.round((x + Number.EPSILON) * 10) / 10; }
+  function fmt(x) {
+    if (!isFinite(x)) return '—';
+    return round1(x).toFixed(1).replace('.', ',');
+  }
+  function load() {
+    try { cars = JSON.parse(localStorage.getItem(CARS_KEY) || '[]'); }
+    catch (e) { cars = []; }
+    if (!Array.isArray(cars)) cars = [];
+    selectedCarId = localStorage.getItem(SELECTED_KEY) || null;
+    if (selectedCarId && !cars.find(function (c) { return c.id === selectedCarId; })) selectedCarId = null;
+    if (!selectedCarId && cars.length) selectedCarId = cars[0].id;
+  }
+  function save() {
+    localStorage.setItem(CARS_KEY, JSON.stringify(cars));
+    localStorage.setItem(SELECTED_KEY, selectedCarId || '');
+  }
+  function getSelectedCar() {
+    return cars.find(function (c) { return c.id === selectedCarId; }) || null;
+  }
+  function renderCars() {
+    var sel = document.getElementById('carSelect');
+    sel.innerHTML = '';
+    if (cars.length === 0) {
+      var opt0 = document.createElement('option');
+      opt0.value = ''; opt0.textContent = '— нет авто, нажмите + —';
+      sel.appendChild(opt0);
+    } else {
+      cars.forEach(function (car) {
+        var opt = document.createElement('option');
+        opt.value = car.id;
+        opt.textContent = car.name + ' (' + String(car.norm).replace('.', ',') + ' л/100км)';
+        if (car.id === selectedCarId) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+    var hint = document.getElementById('carHint');
+    var car = getSelectedCar();
+    hint.textContent = car ? 'Норма расхода: ' + String(car.norm).replace('.', ',') + ' л/100 км' : '';
+  }
+  function recalc() {
+    var car = getSelectedCar();
+    var odoOut = parseNum(document.getElementById('odoOut').value);
+    var odoIn = parseNum(document.getElementById('odoIn').value);
+    var fuelOut = parseNum(document.getElementById('fuelOut').value);
+    var fuelAdded = parseNum(document.getElementById('fuelAdded').value);
+    var elDist = document.getElementById('resDistance');
+    var elUsed = document.getElementById('resUsed');
+    var elLeft = document.getElementById('resLeft');
+    var warn = document.getElementById('warn');
+
+    if (!car || ![odoOut, odoIn, fuelOut, fuelAdded].every(isFinite)) {
+      elDist.textContent = '—'; elUsed.textContent = '—'; elLeft.textContent = '—';
+      elLeft.style.color = ''; warn.textContent = '';
+      return;
+    }
+    if (odoIn < odoOut) {
+      elDist.textContent = '—'; elUsed.textContent = '—'; elLeft.textContent = '—';
+      elLeft.style.color = '';
+      warn.textContent = 'Пробег при возвращении меньше, чем при выезде';
+      return;
+    }
+    warn.textContent = '';
+    var distance = odoIn - odoOut;
+    var used = distance * car.norm / 100;
+    var left = fuelOut + fuelAdded - used;
+    elDist.textContent = fmt(distance);
+    elUsed.textContent = fmt(used);
+    elLeft.textContent = fmt(left);
+    elLeft.style.color = left < 0 ? '#c62828' : '';
+  }
+
+  document.getElementById('addCarBtn').addEventListener('click', function () {
+    document.getElementById('addCarForm').hidden = false;
+    document.getElementById('newCarName').focus();
+  });
+  document.getElementById('cancelCarBtn').addEventListener('click', function () {
+    document.getElementById('addCarForm').hidden = true;
+    document.getElementById('newCarName').value = '';
+    document.getElementById('newCarNorm').value = '';
+  });
+  document.getElementById('saveCarBtn').addEventListener('click', function () {
+    var name = document.getElementById('newCarName').value.trim();
+    var norm = parseNum(document.getElementById('newCarNorm').value);
+    if (!name) { alert('Введите название автомобиля'); return; }
+    if (!isFinite(norm) || norm <= 0) { alert('Введите норму расхода, например 11,3'); return; }
+    var car = { id: 'c' + Date.now(), name: name, norm: round1(norm) };
+    cars.push(car);
+    selectedCarId = car.id;
+    save(); renderCars();
+    document.getElementById('addCarForm').hidden = true;
+    document.getElementById('newCarName').value = '';
+    document.getElementById('newCarNorm').value = '';
+    recalc();
+  });
+  document.getElementById('carSelect').addEventListener('change', function (e) {
+    selectedCarId = e.target.value || null;
+    save(); renderCars(); recalc();
+  });
+  ['odoOut', 'odoIn', 'fuelOut', 'fuelAdded'].forEach(function (id) {
+    document.getElementById(id).addEventListener('input', recalc);
+  });
+
+  load();
+  renderCars();
+  recalc();
+
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+})();
+</script>
+</body>
+</html>
